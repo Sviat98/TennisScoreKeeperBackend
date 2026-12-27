@@ -77,7 +77,7 @@ fun Route.themeRoutes() {
             }
             /**
              * Tag: Theme
-             * Generate a theme from a scoreboard image via AI (Koog, OpenAI GPT-5.4).
+             * Generate a theme from a scoreboard image via AI (Koog, GLM).
              * Палитра цветов (Color Thief) + частоты подаются на вход LLM, которая классифицирует
              * цвета по слотам темы. Возвращает ThemeContent JSON (no DB write at the debugging stage).
              */
@@ -90,7 +90,7 @@ fun Route.themeRoutes() {
             }
             /**
              * Tag: Theme
-             * Прежняя (до палитры) реализация: один LLM-вызов, GPT-5.4 сам называет все цвета табло.
+             * Прежняя (до палитры) реализация: один LLM-вызов, GLM сам называет все цвета табло.
              * Фолбэк для случаев, когда палитра схлопывает близкие оттенки. Возвращает ThemeContent JSON.
              */
             post("/ai/old") {
@@ -102,7 +102,7 @@ fun Route.themeRoutes() {
             }
             /**
              * Tag: Theme
-             * Описывает содержимое табло по загруженному изображению через AI (Koog, OpenAI GPT-4o):
+             * Описывает содержимое табло по загруженному изображению через AI (Koog, GLM):
              * игроки, кто подаёт, текущий счёт (сеты, текущий сет, гейм), расположение лиц и
              * ключевые цвета (название + #RRGGBB). Возвращает строку-описание на русском в ResponseMessageDto.
              * Если изображение не является табло — message = «На изображении не теннисное табло.».
