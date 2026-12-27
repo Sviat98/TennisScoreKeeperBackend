@@ -22,6 +22,10 @@ API docs (Swagger UI) are served at `/swagger` when the server is running.
 The app requires these env vars at runtime (configured in `application.yaml`):
 - `DB_USERNAME`, `DB_PASSWORD`, `DB_BASE_URL`, `DB_NAME` — PostgreSQL connection
 - `JWT_SECRET`, `JWT_ISSUER`, `JWT_AUDIENCE`, `JWT_REALM` — JWT authentication
+- `LT_API_BASE_URL` — League Tennis API base URL (required: the app fails to start without it)
+- `GLM_API_KEY` — z.ai API key for the theme AI endpoints (`/themes/ai*`); read lazily — without it everything except AI theme calls works
+- `GLM_BASE_URL` (optional, default `https://api.z.ai/api/paas/v4`) — OpenAI-compatible GLM endpoint
+- `GLM_MODEL` (optional, default `glm-4.6v`) — must be a vision-capable GLM model (all `/themes/ai*` endpoints send an image)
 
 ## Architecture
 
@@ -42,7 +46,7 @@ Routes (`feature/*/XxxRoutes.kt`) → Service classes (`feature/*/XxxService.kt`
 - **WebSocket**: Real-time match updates via `/matches/{id}` WebSocket (`feature/match/websocket/`). `MatchConnectionManager` tracks connections; `MatchObserver` (SharedFlow) broadcasts match state changes. Services call `MatchObserver.notifyChange()` after mutations. A heartbeat request is answered by re-sending the current match snapshot (see `isHeartbeatRequest`).
 - **Auth**: JWT-based. Access tokens expire in 5 min; refresh tokens expire daily at 3:00 AM. Device-specific tokens with UUID tracking. Auth-protected routes use `authenticate(JWT_AUTH)`.
 - **Undo/Redo**: Match scoring uses a `pointShift` field on the match entity to implement undo/redo without deleting log rows. Negative shift = undone points; restoring them increments back toward 0.
-- **Theme AI**: The `theme` feature generates app color themes. AI endpoints (`/themes/ai`, legacy `/themes/ai/old`, `/themes/ai/describeMatch`) use Koog for LLM calls and `PaletteExtractor` (ColorThief MMCQ quantization) for extracting palettes from images. Do NOT "upgrade" the `color-thief` dependency to the `io.github.sundenjaeger` republish — it is Java 25 bytecode and won't load on the JDK 21 toolchain (see the comment in `gradle/libs.versions.toml`).
+- **Theme AI**: The `theme` feature generates app color themes. AI endpoints (`/themes/ai`, legacy `/themes/ai/old`, `/themes/ai/describeMatch`) use Koog for LLM calls — GLM (z.ai) via its OpenAI-compatible API: `OpenAILLMClient` + `OpenAIClientSettings` pointed at `GLM_BASE_URL` with `chat/completions`, model from `GlmModels` (`GLM_MODEL`, default `glm-4.6v`; must support vision) — and `PaletteExtractor` (ColorThief MMCQ quantization) for extracting palettes from images. Do NOT "upgrade" the `color-thief` dependency to the `io.github.sundenjaeger` republish — it is Java 25 bytecode and won't load on the JDK 21 toolchain (see the comment in `gradle/libs.versions.toml`).
 
 ### Plugin Configuration (`plugins/`)
 

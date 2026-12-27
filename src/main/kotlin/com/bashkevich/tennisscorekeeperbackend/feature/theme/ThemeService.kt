@@ -1,8 +1,8 @@
 package com.bashkevich.tennisscorekeeperbackend.feature.theme
 
 import ai.koog.prompt.dsl.prompt
+import ai.koog.prompt.executor.clients.openai.OpenAIClientSettings
 import ai.koog.prompt.executor.clients.openai.OpenAILLMClient
-import ai.koog.prompt.executor.clients.openai.OpenAIModels
 import ai.koog.prompt.executor.llms.MultiLLMPromptExecutor
 import ai.koog.prompt.executor.model.PromptExecutor
 import ai.koog.prompt.executor.model.executeStructured
@@ -30,13 +30,22 @@ class ThemeService(
     private val themeRepository: ThemeRepository,
 ) {
     /**
-     * Koog prompt executor (OpenAI). Создаётся лениво — только при первом обращении к /themes/ai,
-     * поэтому отсутствие OPENAI_API_KEY не ломает остальные роуты тем (getThemes/create/...).
-     * Ключ читается из окружения по первому использованию.
+     * Koog prompt executor (GLM через OpenAI-совместимый API z.ai, модель — [GlmModels]).
+     * Создаётся лениво — только при первом обращении к AI-роутам тем, поэтому отсутствие
+     * GLM_API_KEY не ломает остальные роуты (getThemes/create/...).
+     * Ключ читается из окружения по первому использованию; trim защищает заголовок
+     * Authorization от невалидных хвостовых пробелов (как в референсе footballwarsadmin).
      */
     private val promptExecutor: PromptExecutor by lazy {
+        val glmApiKey = System.getenv("GLM_API_KEY")?.trim() ?: error("GLM_API_KEY is not set")
         MultiLLMPromptExecutor(
-            OpenAILLMClient(System.getenv("OPENAI_API_KEY") ?: error("OPENAI_API_KEY is not set"))
+            OpenAILLMClient(
+                apiKey = glmApiKey,
+                settings = OpenAIClientSettings(
+                    baseUrl = System.getenv("GLM_BASE_URL") ?: "https://api.z.ai/api/paas/v4",
+                    chatCompletionsPath = "chat/completions",
+                ),
+            )
         )
     }
 
@@ -69,7 +78,7 @@ class ThemeService(
     }
 
     /**
-     * Генерирует тему табло из загруженного изображения через AI (Koog, OpenAI GPT-5.4).
+     * Генерирует тему табло из загруженного изображения через AI (Koog, GLM — [GlmModels]).
      *
      * Двухфазный конвейер «палитра → классификация» (см. план и референс ScoreboardThemeRecognizer):
      *   1. [PaletteExtractor.extract] детерминированно считает палитру цветов изображения + частоту
@@ -111,8 +120,8 @@ class ThemeService(
             }
         }
 
-        // Фаза 2 — классификация. И картинка, и таблица палитры; temperature у GPT-5.4 фиксированная,
-        // override не нужен.
+        // Фаза 2 — классификация. И картинка, и таблица палитры; temperature не переопределяется —
+        // берётся дефолт модели.
         val classificationPrompt = prompt("scoreboard_palette_roles") {
             system(PALETTE_ROLES_PROMPT)
             user {
@@ -133,7 +142,7 @@ class ThemeService(
 
         val result = promptExecutor.executeStructured<PaletteClassification>(
             prompt = classificationPrompt,
-            model = OpenAIModels.Chat.GPT5_4,
+            model = GlmModels.current,
         )
 
         val structured = result.getOrElse { error ->
@@ -149,7 +158,7 @@ class ThemeService(
     }
 
     /**
-     * Прежняя (до палитры) реализация /themes/ai: один LLM-вызов, в котором GPT-5.4 сам решает,
+     * Прежняя (до палитры) реализация /themes/ai: один LLM-вызов, в котором GLM сам решает,
      * табло ли это, и сам называет все цвета (через [AiThemeExtractionResult]). Оставлена как
      * fallback-эндпоинт `/themes/ai/old`: палитра иногда схлопывает близкие оттенки, а эта версия
      * работает с чистым изображением и выбирает цвета напрямую.
@@ -181,7 +190,7 @@ class ThemeService(
 
         val result = promptExecutor.executeStructured<AiThemeExtractionResult>(
             prompt = extractionPrompt,
-            model = OpenAIModels.Chat.GPT5_4,
+            model = GlmModels.current,
         )
 
         val structured = result.getOrElse { error ->
@@ -197,7 +206,7 @@ class ThemeService(
     }
 
     /**
-     * Описывает текстом содержимое табло по загруженному изображению через AI (Koog, OpenAI GPT-4o).
+     * Описывает текстом содержимое табло по загруженному изображению через AI (Koog, GLM — [GlmModels]).
      *
      * promptExecutor возвращает обычную строку (plain-text выполнение через [PromptExecutor.execute],
      * без structured-обёртки): игроки, кто подаёт, текущий счёт (завершённые сеты, текущий сет,
@@ -232,7 +241,7 @@ class ThemeService(
         }.withUpdatedParams { temperature = 0.0 }
 
         val response = try {
-            promptExecutor.execute(descriptionPrompt, OpenAIModels.Chat.GPT4o)
+            promptExecutor.execute(descriptionPrompt, GlmModels.current)
         } catch (error: Exception) {
             throw RuntimeException("AI failed to analyze the image: ${error.message}", error)
         }
